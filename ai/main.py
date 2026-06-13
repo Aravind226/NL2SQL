@@ -1,9 +1,25 @@
 import sqlite3
 from schema_extractor import get_schema
-from llm import generate_sql
+from llm import generate_sql, review_query
+import re
+from test_tools import get_context
 
+def extract_sql(text):
+    match = re.search(
+        r"SELECT[\s\S]*?;",
+        text,
+        re.IGNORECASE
+    )
+
+    if match:
+        return match.group(0)
+
+    raise ValueError("No SQL found")
+
+MAX_RETRIES = 5
 
 schema = get_schema("college.db")
+context = get_context()
 
 question = input("Ask a question: ")
 
@@ -12,6 +28,9 @@ You are a SQLite expert.
 
 Database Schema:
 {schema}
+
+Context:
+{context}
 
 Rules:
 1. Return ONLY SQL.
@@ -24,50 +43,71 @@ Rules:
 Question:
 {question}
 """
+error = 1
 
-sql_query = generate_sql(prompt=prompt)
 
-if not sql_query.strip().upper().startswith("SELECT"):
-    raise Exception(
-        "Only SELECT queries are allowed"
-    )
 
 conn = sqlite3.connect("college.db")
 
 cursor = conn.cursor()
+attempts = 0
 
-print("\nGenerated SQL:")
-print(sql_query)
-print("----------------")
+while attempts < MAX_RETRIES:
+    sql_query = generate_sql(prompt=prompt)
+    sql_query = extract_sql(sql_query)
 
-try:
-    cursor.execute(sql_query)
+    if not sql_query.strip().upper().startswith("SELECT"):
+        raise Exception(
+        "Only SELECT queries are allowed"
+    )
+    print(f"Attempts: {attempts}")
+    print("\nGenerated SQL:")
+    print(sql_query)
+    print("----------------")
+    review_prompt = f"""
+        Question:
+        {question}
 
-except Exception as e:
-    print("SQL Error occured. Retrying....")
-    error_prompt = f"""
+        SQL:
+        {sql_query}
+
+        Schema:
+        {schema}
+
+        Check whether this SQL fully answers the question.
+
+        If correct, return the same SQL.
+        If incorrect, return corrected SQL.
+
+        Return ONLY SQL.
+        """
+    sql_query = review_query(review_prompt)
+    sql_query = extract_sql(sql_query)
+    try:
+        cursor.execute(sql_query)
+        break;
+    except Exception as e:
+        print("SQL Error occured. Retrying...")
+        print(e)
+        prompt = f"""
         Database Schema:
         {schema}
 
         Question:
         {question}
 
-        Generated SQL:
+        Broken SQL:
         {sql_query}
 
-        Database Error:
+        SQLite Error:
         {e}
 
-        The SQL is invalid.
-
-        Generate a corrected SQL query.
+        Fix the SQL.
 
         Return ONLY SQL.
         """
-    sql_query = generate_sql(error_prompt)
-    print("\nCORRECTED SQL:")
-    print(sql_query)
-    cursor.execute(sql_query)
+        attempts+=1
+
 
 rows = cursor.fetchall()
 

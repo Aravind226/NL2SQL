@@ -23,6 +23,20 @@ def generate_sql(prompt: str) -> str:
 
     else:
         raise ValueError(f"Unknown provider: {LLM_PROVIDER}")
+    
+def review_query(prompt: str)->str:
+    """
+    Reviews the sql query generated and checks if it is correct or not
+    """
+
+    if LLM_PROVIDER == "gemini":
+        return _generate_with_gemini(prompt)
+
+    elif LLM_PROVIDER == "ollama":
+        return _generate_with_ollama(prompt)
+
+    else:
+        raise ValueError(f"Unknown provider: {LLM_PROVIDER}")
 
 
 def _generate_with_gemini(prompt: str) -> str:
