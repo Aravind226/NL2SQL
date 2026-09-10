@@ -5,14 +5,17 @@ import re
 from test_tools import get_context
 
 def extract_sql(text):
+    text = re.sub(r"```(?:sql)?", "", text, flags=re.IGNORECASE).strip()
+
     match = re.search(
-        r"SELECT[\s\S]*?;",
+        r"SELECT[\s\S]*",
         text,
         re.IGNORECASE
     )
 
     if match:
-        return match.group(0)
+        sql = match.group(0)
+        return sql.rstrip().rstrip(";")
 
     raise ValueError("No SQL found")
 
